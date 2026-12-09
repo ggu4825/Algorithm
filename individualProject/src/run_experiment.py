@@ -26,11 +26,9 @@ def run_benchmark():
     print("=== 양자 노이즈 환경 오류 정정 알고리즘(ECC) 성능 비교 시뮬레이션 시작 ===")
 
     for n_bits in data_sizes:
-        # 데이터 크기에 따른 공간 오버헤드 및 기준 속도 측정용 데이터
         base_data = generate_random_bits(n_bits, seed=42)
 
         for algo in algorithms:
-            # 공간 효율성(오버헤드) 계산
             sample_encoded = algo.encode(base_data)
             overhead_pct = (len(sample_encoded) / len(base_data)) * 100.0
 
@@ -87,77 +85,145 @@ def run_benchmark():
 
         print(f"[완료] 데이터 크기 {n_bits:,} bits 실험 종료")
 
-    # 결과 저장
     os.makedirs("results", exist_ok=True)
     df = pd.DataFrame(results)
     csv_path = os.path.join("results", "experiment_results.csv")
     df.to_csv(csv_path, index=False, encoding="utf-8-sig")
     print(f"\n실험 데이터가 '{csv_path}'에 저장되었습니다.")
 
-    # 보고서용 그래프 생성
     plot_results(df)
 
 
 def plot_results(df: pd.DataFrame):
-    """최종 보고서 첨부용 그래프 2종 생성 (복구율 추이 및 실행 시간 비교)"""
+    """최종 보고서 첨부용 고해상도 그래프 2종 생성 (복구율/비트정확도 분리 및 실행 시간 분석)"""
     plt.rcParams["axes.unicode_minus"] = False
 
-    # 그래프 1: 노이즈 주입율(1%~15%)에 따른 복구율 변화 (데이터 크기 3,600 bits 및 36,000 bits 비교)
-    fig, axes = plt.subplots(1, 2, figsize=(14, 5.5))
+    colors = {
+        "Repetition (3,1)": "#1f77b4",
+        "Hamming (7,4)": "#ff7f0e",
+        "2D Parity (16,9)": "#2ca02c"
+    }
+    markers = {
+        "Repetition (3,1)": "o",
+        "Hamming (7,4)": "s",
+        "2D Parity (16,9)": "^"
+    }
+
+    # ---------------------------------------------------------
+    # 그래프 1: 2x2 레이아웃 (상단: 프레임 완벽 복구율 / 하단: 비트 정확도 확대)
+    # ---------------------------------------------------------
+    fig, axes = plt.subplots(2, 2, figsize=(14, 9.5))
     target_sizes = [3600, 36000]
 
-    for idx, size in enumerate(target_sizes):
-        ax = axes[idx]
+    for col_idx, size in enumerate(target_sizes):
         sub_df = df[df["Data_Size_Bits"] == size]
-        for algo_name, group in sub_df.groupby("Algorithm"):
-            ax.plot(
+
+        # [상단] 100% Frame Recovery Rate
+        ax_top = axes[0, col_idx]
+        for algo_name in colors.keys():
+            group = sub_df[sub_df["Algorithm"] == algo_name]
+            ax_top.plot(
                 group["Noise_Rate_Pct"],
                 group["Perfect_Recovery_Rate_Pct"],
-                marker="o",
+                marker=markers[algo_name],
+                color=colors[algo_name],
                 linewidth=2,
-                label=f"{algo_name} (100% Frame Recovery)"
+                markersize=5,
+                label=algo_name
             )
-            ax.plot(
+        ax_top.set_title(f"[Frame Recovery] 100% Block Restoration ({size:,} bits)", fontsize=11, fontweight="bold")
+        ax_top.set_xlabel("Bit-Flip Noise Rate (%)")
+        ax_top.set_ylabel("Perfect Recovery Rate (%)")
+        ax_top.set_ylim(-5, 105)
+        ax_top.grid(True, linestyle=":", alpha=0.7)
+        ax_top.legend(fontsize=9)
+
+        # [하단] Bit Accuracy (80% ~ 100.5% 확대)
+        ax_bot = axes[1, col_idx]
+        for algo_name in colors.keys():
+            group = sub_df[sub_df["Algorithm"] == algo_name]
+            ax_bot.plot(
                 group["Noise_Rate_Pct"],
                 group["Bit_Accuracy_Pct"],
-                linestyle="--",
-                alpha=0.6,
-                label=f"{algo_name} (Bit Accuracy)"
+                marker=markers[algo_name],
+                color=colors[algo_name],
+                linewidth=2,
+                markersize=5,
+                label=algo_name
             )
-        ax.set_title(f"Recovery Rate vs. Noise Rate ({size:,} bits)")
-        ax.set_xlabel("Bit-Flip Noise Rate (%)")
-        ax.set_ylabel("Rate / Accuracy (%)")
-        ax.grid(True, linestyle=":", alpha=0.7)
-        ax.legend(fontsize=8)
+        ax_bot.set_title(f"[Bit Accuracy] Post-Decoding Bit Survival Rate ({size:,} bits)", fontsize=11, fontweight="bold")
+        ax_bot.set_xlabel("Bit-Flip Noise Rate (%)")
+        ax_bot.set_ylabel("Bit Accuracy (%)")
+        ax_bot.set_ylim(82, 100.8)
+        ax_bot.grid(True, linestyle=":", alpha=0.7)
+        ax_bot.legend(fontsize=9)
 
     plt.tight_layout()
     plt.savefig(os.path.join("results", "recovery_rate_plot.png"), dpi=300)
     plt.close()
 
-    # 그래프 2: 데이터 크기별 평균 총 실행 시간(Encode + Decode, ms) 비교
-    plt.figure(figsize=(8, 5))
-    time_summary = df.groupby(["Algorithm", "Data_Size_Bits"])["Total_Time_ms"].mean().reset_index()
+    # ---------------------------------------------------------
+    # 그래프 2: 1x2 레이아웃 (좌측: 총 실행 시간 / 우측: Encode vs Decode 시간 분리)
+    # ---------------------------------------------------------
+    fig, axes = plt.subplots(1, 2, figsize=(14, 5.2))
+    time_summary = df.groupby(["Algorithm", "Data_Size_Bits"])[
+        ["Encode_Time_ms", "Decode_Time_ms", "Total_Time_ms"]
+    ].mean().reset_index()
 
-    for algo_name, group in time_summary.groupby("Algorithm"):
-        plt.plot(
+    # [좌측] 총 실행 시간 (Encode + Decode)
+    ax_left = axes[0]
+    for algo_name in colors.keys():
+        group = time_summary[time_summary["Algorithm"] == algo_name]
+        ax_left.plot(
             group["Data_Size_Bits"],
             group["Total_Time_ms"],
-            marker="s",
-            linewidth=2,
+            marker=markers[algo_name],
+            color=colors[algo_name],
+            linewidth=2.2,
             label=algo_name
         )
+    ax_left.set_title("Total Execution Time (Encode + Decode)", fontsize=11, fontweight="bold")
+    ax_left.set_xlabel("Input Data Size (bits)")
+    ax_left.set_ylabel("Execution Time (ms)")
+    ax_left.set_xticks([3600, 10800, 18000, 36000])
+    ax_left.grid(True, linestyle=":", alpha=0.7)
+    ax_left.legend(fontsize=9)
 
-    plt.title("Average Total Execution Time (Encode + Decode) by Data Size")
-    plt.xlabel("Input Data Size (bits)")
-    plt.ylabel("Execution Time (ms)")
-    plt.xticks([3600, 10800, 18000, 36000])
-    plt.grid(True, linestyle=":", alpha=0.7)
-    plt.legend()
+    # [우측] 인코딩(점선) vs 디코딩(실선) 소요 시간 비교
+    ax_right = axes[1]
+    for algo_name in colors.keys():
+        group = time_summary[time_summary["Algorithm"] == algo_name]
+        ax_right.plot(
+            group["Data_Size_Bits"],
+            group["Decode_Time_ms"],
+            marker=markers[algo_name],
+            color=colors[algo_name],
+            linestyle="-",
+            linewidth=2,
+            label=f"{algo_name} - Decode"
+        )
+        ax_right.plot(
+            group["Data_Size_Bits"],
+            group["Encode_Time_ms"],
+            marker=markers[algo_name],
+            color=colors[algo_name],
+            linestyle="--",
+            alpha=0.65,
+            linewidth=1.5,
+            label=f"{algo_name} - Encode"
+        )
+    ax_right.set_title("Encode vs. Decode Time Breakdown", fontsize=11, fontweight="bold")
+    ax_right.set_xlabel("Input Data Size (bits)")
+    ax_right.set_ylabel("Execution Time (ms)")
+    ax_right.set_xticks([3600, 10800, 18000, 36000])
+    ax_right.grid(True, linestyle=":", alpha=0.7)
+    ax_right.legend(fontsize=8, ncol=2)
+
     plt.tight_layout()
     plt.savefig(os.path.join("results", "execution_time_plot.png"), dpi=300)
     plt.close()
 
-    print("그래프 이미지가 'results/recovery_rate_plot.png' 및 'results/execution_time_plot.png'에 저장되었습니다.")
+    print("개선된 그래프 이미지가 'results/' 폴더에 저장되었습니다.")
 
 
 if __name__ == "__main__":
