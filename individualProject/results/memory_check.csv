@@ -1,0 +1,4 @@
+Algorithm,Encoded_Bytes,Encode_Peak_KiB,Decode_Peak_KiB
+"Repetition (3,1)",108000,105.8515625,410.21875
+"Hamming (7,4)",63000,123.4228515625,224.28125
+"2D Parity (16,9)",64000,1282.2890625,465.4609375
