@@ -106,4 +106,4 @@ def fig5():
 
 if __name__ == "__main__":
     fig3(); fig4(); fig5()
-    print("results/ 폴더에 fig3_theory, fig4_loops, fig5_scaling PNG 저장 완료")PYTHONPATH=src python3 src/make_figures.py
+    print("results/ 폴더에 fig3_theory, fig4_loops, fig5_scaling PNG 저장 완료")
