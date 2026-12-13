@@ -18,3 +18,7 @@ Thumbs.db
 .idea/
 *.swp
 *~
+
+# 가상환경
+.venv/
+
